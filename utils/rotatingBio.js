@@ -2,7 +2,7 @@ const { PresenceUpdateStatus } = require('discord.js');
 
 function startRotatingBio(client, options = {}) {
   const intervalMs = options.intervalMs ?? 15_000;
-  const guildId = options.guildId ?? process.env.BIO_GUILD_ID;
+  const guildId = options.guildId ?? process.env.BIO_GUILD_ID ?? process.env.GUILD_ID;
 
   let step = 0;
   let timer = null;
@@ -10,15 +10,14 @@ function startRotatingBio(client, options = {}) {
   async function getGuildStats() {
     if (!guildId) {
       const totalMembers = client.guilds.cache.reduce((acc, g) => acc + (g.memberCount || 0), 0);
-      return { online: null, total: totalMembers, label: 'Tüm Sunucular' };
+      return { online: null, total: totalMembers };
     }
 
     const guild = client.guilds.cache.get(guildId) || (await client.guilds.fetch(guildId).catch(() => null));
     if (!guild) {
-      return { online: null, total: 0, label: 'Sunucu Bulunamadı' };
+      return { online: null, total: 0 };
     }
 
-    // Aktif üyeleri saymak için GuildPresences intent'i gereklidir
     const onlineCount = guild.presences?.cache
       ? guild.presences.cache.filter(
           (p) =>
@@ -33,7 +32,6 @@ function startRotatingBio(client, options = {}) {
     return {
       online: onlineCount,
       total: guild.memberCount,
-      label: guild.name,
     };
   }
 
@@ -41,18 +39,18 @@ function startRotatingBio(client, options = {}) {
     if (!client.application) return;
 
     const stats = await getGuildStats();
-    const activeText =
+    const liveLine =
       typeof stats.online === 'number'
-        ? `🟢 Aktif: ${stats.online} | 👥 Toplam Üye: ${stats.total}`
-        : `👥 Toplam Üye: ${stats.total}`;
+        ? `Aktif: ${stats.online} | Toplam: ${stats.total}`
+        : `Toplam Üye: ${stats.total}`;
 
     const slides = [
-      `By, VortexxHere\n${activeText}`,
-      `Reign Of Death\n${activeText}`,
-      `By, VortexxHere • Reign Of Death\n${activeText}`,
+      `By, VortexxHere\n${liveLine}`,
+      `Reign Of Death\n${liveLine}`,
+      `By, VortexxHere • Reign Of Death\n${liveLine}`,
     ];
 
-    const description = slides[step % slides.length].slice(0, 190); // Discord bot biyografi sınırı
+    const description = slides[step % slides.length].slice(0, 190);
     step++;
 
     await client.application.edit({ description }).catch((err) => {
@@ -62,11 +60,11 @@ function startRotatingBio(client, options = {}) {
     });
   }
 
-  // Bot hazır olduktan kısa süre sonra başlat
-  setTimeout(updateBio, 3_000);
+  const startDelay = setTimeout(updateBio, 3_000);
   timer = setInterval(updateBio, intervalMs);
 
   return () => {
+    clearTimeout(startDelay);
     if (timer) clearInterval(timer);
   };
 }

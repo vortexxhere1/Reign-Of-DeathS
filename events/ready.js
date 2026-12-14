@@ -3,6 +3,7 @@ const Guild = require('../database/Guild');
 const TempChannel = require('../database/TempChannel');
 const voice = require('../utils/voiceManager');
 const { addXp } = require('../utils/xp');
+const { startRotatingBio } = require('../utils/rotatingBio');
 
 module.exports = {
   name: Events.ClientReady,
@@ -24,11 +25,19 @@ module.exports = {
       const invites = await guild.invites.fetch().catch(() => null);
       if (invites) await Guild.updateOne({ guildId: guild.id }, { invites: Object.fromEntries(invites.map((v) => [v.code, v.uses])) }, { upsert: true });
     }
+
     // Bot kapalıyken boşalan geçici odaları temizle
     for (const record of await TempChannel.find()) {
       const ch = await client.channels.fetch(record.channelId).catch(() => null);
       if (!ch || !ch.members.size) { await ch?.delete().catch(() => {}); await record.deleteOne(); }
     }
+
+    // 15 saniyede bir bot biyografisini güncelle
+    startRotatingBio(client, {
+      intervalMs: 15_000,
+      guildId: process.env.BIO_GUILD_ID || process.env.GUILD_ID,
+    });
+
     // Ses XP: dakikada 1.5
     setInterval(async () => {
       for (const guild of client.guilds.cache.values()) {
