@@ -72,10 +72,8 @@ async function isInTdkDictionary(word) {
   }
 }
 
-async function rejectWord(message, text) {
-  await message.react('❌').catch(() => {});
-  const rep = await message.reply(text).catch(() => null);
-  if (rep) setTimeout(() => rep.delete().catch(() => {}), 5000);
+async function deleteMessageOnly(message) {
+  await message.delete().catch(() => {});
 }
 
 async function handleWordMessage(message, GuildModel) {
@@ -92,57 +90,53 @@ async function handleWordMessage(message, GuildModel) {
   processing.add(lockKey);
 
   try {
-    // 1) Küfür / +18
+    // 1) Küfür / +18 -> direkt sil
     if (hasProfanityOrAdult(raw)) {
-      return rejectWord(message, 'Yanlış kelime girdiniz! Küfür veya +18 kelime kullanılamaz.');
+      return deleteMessageOnly(message);
     }
 
-    // 2) Spam / hız
+    // 2) Spam / hız -> direkt sil
     const now = Date.now();
     const lastTs = cooldowns.get(message.author.id) || 0;
     if (now - lastTs < 2500) {
-      return rejectWord(message, 'Yanlış kelime girdiniz! Çok hızlı yazıyorsun, biraz bekle.');
+      return deleteMessageOnly(message);
     }
     cooldowns.set(message.author.id, now);
 
-    // 3) Üst üste aynı kişi
+    // 3) Üst üste aynı kişi -> direkt sil
     if (guildDoc.lastWordUser && guildDoc.lastWordUser === message.author.id) {
-      return rejectWord(message, 'Yanlış kelime girdiniz! Üst üste kelime yazamazsın.');
+      return deleteMessageOnly(message);
     }
 
     const word = trLower(raw);
 
-    // 4) Spam karakter / harf tekrarı
+    // 4) Spam karakter / harf tekrarı -> direkt sil
     if (isSpamWord(word)) {
-      return rejectWord(message, 'Yanlış kelime girdiniz!');
+      return deleteMessageOnly(message);
     }
 
-    // 5) Daha önce kullanılmış kelime
+    // 5) Daha önce kullanılmış kelime -> direkt sil
     const used = Array.isArray(guildDoc.usedWords) ? guildDoc.usedWords : [];
     if (used.includes(word)) {
-      return rejectWord(message, 'Yanlış kelime girdiniz! Bu kelime daha önce yazıldı.');
+      return deleteMessageOnly(message);
     }
 
-    // 6) Son harf kuralı
+    // 6) Son harf kuralı -> direkt sil
     if (guildDoc.lastWord) {
       const expectedFirst = [...trLower(guildDoc.lastWord)].pop();
       const actualFirst = [...word][0];
       if (expectedFirst !== actualFirst) {
-        return rejectWord(
-          message,
-          `Yanlış kelime girdiniz! Kelime **${expectedFirst.toLocaleUpperCase('tr')}** harfi ile başlamalı.`
-        );
+        return deleteMessageOnly(message);
       }
     }
 
-    // 7) Sözlük (TDK) kontrolü
+    // 7) Sözlük (TDK) kontrolü -> sözlükte yoksa direkt sil
     const dict = await isInTdkDictionary(word);
     if (!dict.ok) {
-      return rejectWord(message, 'Yanlış kelime girdiniz! Kelime sözlükte bulunamadı.');
+      return deleteMessageOnly(message);
     }
 
-    // Geçerli kelime
-    const nextChar = [...word].pop().toLocaleUpperCase('tr');
+    // Geçerli kelime -> veritabanını güncelle ve ✅ tik koy
     await GuildModel.updateOne(
       { guildId: message.guild.id },
       {
@@ -157,10 +151,6 @@ async function handleWordMessage(message, GuildModel) {
     );
 
     await message.react('✅').catch(() => {});
-    const info = await message
-      .reply(`✅ **${word}** kabul edildi! Sıradaki harf: **${nextChar}**`)
-      .catch(() => null);
-    if (info) setTimeout(() => info.delete().catch(() => {}), 8000);
   } finally {
     processing.delete(lockKey);
   }
