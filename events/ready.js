@@ -23,13 +23,22 @@ module.exports = {
     for (const guild of client.guilds.cache.values()) {
       await voice.restore(guild).catch((e) => console.error('[ses]', e.message));
       const invites = await guild.invites.fetch().catch(() => null);
-      if (invites) await Guild.updateOne({ guildId: guild.id }, { invites: Object.fromEntries(invites.map((v) => [v.code, v.uses])) }, { upsert: true });
+      if (invites) {
+        await Guild.updateOne(
+          { guildId: guild.id },
+          { invites: Object.fromEntries(invites.map((v) => [v.code, v.uses])) },
+          { upsert: true }
+        );
+      }
     }
 
     // Bot kapalıyken boşalan geçici odaları temizle
     for (const record of await TempChannel.find()) {
       const ch = await client.channels.fetch(record.channelId).catch(() => null);
-      if (!ch || !ch.members.size) { await ch?.delete().catch(() => {}); await record.deleteOne(); }
+      if (!ch || !ch.members.size) {
+        await ch?.delete().catch(() => {});
+        await record.deleteOne().catch(() => {});
+      }
     }
 
     // 15 saniyede bir bot biyografisini güncelle
