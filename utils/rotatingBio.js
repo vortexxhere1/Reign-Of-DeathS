@@ -43,7 +43,7 @@ function startRotatingBio(client, options = {}) {
     const texts = [
       'By, VortexxHere',
       'Reign Of Death',
-      `Çevrim İçi Üyeler:${stats.online} Toplam Üye:${stats.total}`,
+      `Aktif:${stats.online} | Üye:${stats.total}`,
     ];
 
     const currentText = texts[step % texts.length].slice(0, 128);
