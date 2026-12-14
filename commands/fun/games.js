@@ -3,6 +3,7 @@ const Guild = require('../../database/Guild');
 const { addXp } = require('../../utils/xp');
 const { hangman, xox, pixelate } = require('../../utils/canvasFun');
 const { challenge } = require('../../utils/games');
+const { handleWordMessage } = require('../../utils/wordGame');
 const { P, EPH, ButtonStyle, embed, reply, btn, row, rand } = require('../../utils/ui');
 
 const cmd = (n, d) => new SlashCommandBuilder().setName(n).setDescription(d);
@@ -236,8 +237,19 @@ const commands = [
   {
     data: cmd('kelime-kur', 'Kelime türetme kanalını ayarlar').setDefaultMemberPermissions(P.ManageChannels),
     async execute(i) {
-      await Guild.updateOne({ guildId: i.guildId }, { wordChannel: i.channelId, lastWord: null, lastWordUser: null, usedWords: [] }, { upsert: true });
-      await i.reply('🔤 Kelime türetme bu kanalda başladı! İlk kelimeyi yazın.');
+      await Guild.updateOne(
+        { guildId: i.guildId },
+        {
+          wordChannel: i.channelId,
+          lastWord: null,
+          lastWordUser: null,
+          usedWords: [],
+        },
+        { upsert: true }
+      );
+      await i.reply(
+        `🔤 Kelime türetme **${i.channel}** kanalında başladı!\n• Küfür ve +18 kelimeler engellenir.\n• Spam/tekrar kelimeler reddedilir.\n• Kelimeler sözlükten kontrol edilir.`
+      );
     },
   },
   {
@@ -253,4 +265,5 @@ const DARE = ['Sohbete sadece emojiyle bir film anlat.', 'Bir sonraki mesajını
 module.exports = {
   commands,
   components: { dc: (i, [t]) => i.reply(`${i.user} → ${rand(t === 't' ? TRUTH : DARE)}`) },
+  handleWordMessage: (msg) => handleWordMessage(msg, Guild),
 };
