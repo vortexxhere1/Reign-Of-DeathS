@@ -1,10 +1,43 @@
-const { Events, AuditLogEvent: A } = require('discord.js');
+const { Events, AuditLogEvent: A, AttachmentBuilder } = require('discord.js');
 const Guild = require('../database/Guild');
 const { serverLog } = require('../utils/serverLog');
-const { embed } = require('../utils/ui');
+const { embed, send } = require('../utils/ui');
 
-const cut = (s) => (s || '*(boş / önbellekte yok)*').slice(0, 1000);
-const RED = 0xed4245, ORANGE = 0xe67e22, GREEN = 0x57f287, YELLOW = 0xfee75c;
+const RED = 0xed4245, ORANGE = 0xe67e22, GREEN = 0x57f287, YELLOW = 0xfee75c, BLUE = 0x5865f2;
+const MAX_FILE = 10 * 1024 * 1024;
+const cut = (s, n = 1000) => (s || '*(boş / bot bu mesajı önceden görmemiş)*').slice(0, n);
+
+// ---------- Sohbet: silinen ve düzenlenen mesajlar ----------
+const linksIn = (text) => (text || '').match(/https?:\/\/[^\s<>]+/g) ?? [];
+
+async function download(attachments) {
+  const files = [], failed = [];
+  let total = 0;
+  for (const a of attachments) {
+    let ok = false;
+    if (files.length < 10 && total + a.size <= MAX_FILE) {
+      for (const url of [a.url, a.proxyURL]) {
+        const res = await fetch(url, { signal: AbortSignal.timeout(8000) }).catch(() => null);
+        if (!res?.ok) continue;
+        files.push(new AttachmentBuilder(Buffer.from(await res.arrayBuffer()), { name: a.name }));
+        total += a.size;
+        ok = true;
+        break;
+      }
+    }
+    if (!ok) failed.push(a.url);
+  }
+  return { files, failed };
+}
+
+async function sendMessageLog(guild, card, attachments = [], links = []) {
+  const cfg = await Guild.get(guild.id);
+  const { files, failed } = await download(attachments);
+  if (failed.length) card.addFields({ name: 'Yüklenemeyen ekler', value: cut(failed.join('\n')) });
+  await send(guild, cfg.logs?.mesaj, { embeds: [card], files });
+  // GIF ve resim linkleri ayrı mesajda gönderilince Discord önizleme gösterir
+  if (links.length) await send(guild, cfg.logs?.mesaj, { content: links.slice(0, 5).join('\n').slice(0, 2000) });
+}
 
 async function deletedBy(message) {
   await new Promise((r) => setTimeout(r, 1200));
@@ -14,106 +47,71 @@ async function deletedBy(message) {
   return e ? `<@${e.executorId}>` : 'Büyük olasılıkla üyenin kendisi';
 }
 
-async function findInviter(member) {
-  const cfg = await Guild.get(member.guild.id);
-  const invites = await member.guild.invites.fetch().catch(() => null);
-  if (!invites) return null;
-  const used = invites.find((v) => v.uses > (cfg.invites.get(v.code) ?? 0));
-  cfg.invites = new Map(invites.map((v) => [v.code, v.uses]));
-  await cfg.save();
-  if (!used?.inviterId) return null;
-  const total = invites.filter((v) => v.inviterId === used.inviterId).reduce((n, v) => n + v.uses, 0);
-  return `<@${used.inviterId}> (\`${used.code}\`, toplam ${total} davet)`;
-}
-
-const auditTitles = {
-  [A.MemberKick]: ['👢 Kick', 'ceza', ORANGE],
-  [A.MemberBanAdd]: ['🔨 Ban', 'ceza', RED],
-  [A.MemberBanRemove]: ['✅ Ban kaldırıldı', 'ceza', GREEN],
-  [A.MemberUpdate]: ['👤 Üye güncellendi', 'uye', YELLOW],
-  [A.MemberRoleUpdate]: ['🎭 Rol değişikliği', 'uye', YELLOW],
-  [A.MemberMove]: ['↔️ Üye seste taşındı', 'ses', ORANGE],
-  [A.MemberDisconnect]: ['⛔ Üye sesten atıldı', 'ses', ORANGE],
-  [A.ChannelCreate]: ['📁 Kanal açıldı', 'sunucu', GREEN],
-  [A.ChannelDelete]: ['🗑️ Kanal silindi', 'sunucu', RED],
-  [A.ChannelUpdate]: ['✏️ Kanal güncellendi', 'sunucu', YELLOW],
-  [A.ChannelOverwriteUpdate]: ['🔐 Kanal izni değişti', 'sunucu', YELLOW],
-  [A.RoleCreate]: ['➕ Rol oluşturuldu', 'sunucu', GREEN],
-  [A.RoleDelete]: ['➖ Rol silindi', 'sunucu', RED],
-  [A.RoleUpdate]: ['🛡️ Rol güncellendi', 'sunucu', ORANGE],
+// ---------- Denetim kaydı ----------
+const TITLES = {
+  MemberKick: 'Üye atıldı', MemberPrune: 'Üyeler temizlendi', MemberBanAdd: 'Üye yasaklandı',
+  MemberBanRemove: 'Yasak kaldırıldı', MemberUpdate: 'Üye güncellendi', MemberRoleUpdate: 'Üye rolleri değişti',
+  MemberMove: 'Üye seste taşındı', MemberDisconnect: 'Üye sesten atıldı', BotAdd: 'Bot eklendi',
+  ChannelCreate: 'Kanal açıldı', ChannelUpdate: 'Kanal güncellendi', ChannelDelete: 'Kanal silindi',
+  ChannelOverwriteCreate: 'Kanal izni eklendi', ChannelOverwriteUpdate: 'Kanal izni değişti',
+  ChannelOverwriteDelete: 'Kanal izni silindi', RoleCreate: 'Rol oluşturuldu', RoleUpdate: 'Rol güncellendi',
+  RoleDelete: 'Rol silindi', GuildUpdate: 'Sunucu güncellendi', InviteCreate: 'Davet oluşturuldu',
+  InviteDelete: 'Davet silindi', WebhookCreate: 'Webhook oluşturuldu', WebhookDelete: 'Webhook silindi',
+  EmojiCreate: 'Emoji eklendi', EmojiDelete: 'Emoji silindi', MessageBulkDelete: 'Toplu mesaj silme',
+  MessagePin: 'Mesaj sabitlendi', MessageUnpin: 'Sabitleme kaldırıldı',
 };
+const PUNISH = ['MemberKick', 'MemberPrune', 'MemberBanAdd', 'MemberBanRemove'];
+
+function logType(name, changes) {
+  if (PUNISH.includes(name) || changes.some((c) => c.key === 'communication_disabled_until')) return 'ceza';
+  if (['MemberMove', 'MemberDisconnect'].includes(name) || changes.some((c) => c.key === 'mute' || c.key === 'deaf')) return 'ses';
+  if (name.startsWith('Member') || name === 'BotAdd') return 'uye';
+  if (name.startsWith('Message')) return 'mesaj';
+  return 'sunucu';
+}
 
 module.exports = [
   {
     name: Events.MessageDelete,
     async execute(m) {
       if (!m.guild || m.author?.bot) return;
-      const files = m.attachments?.map((a) => a.url).join('\n');
-      const card = embed('🗑️ Mesaj silindi', cut(m.content), RED).addFields(
+      const attachments = [...(m.attachments?.values() ?? [])];
+      const card = embed('🗑️ Mesaj silindi', cut(m.content, 4000), RED).addFields(
         { name: 'Yazan', value: m.author ? `${m.author}` : 'Bilinmiyor', inline: true },
         { name: 'Kanal', value: `<#${m.channelId}>`, inline: true },
         { name: 'Silen', value: await deletedBy(m), inline: true });
-      if (files) card.addFields({ name: 'Ekler', value: cut(files) });
-      await serverLog(m.guild, 'mesaj', card);
+      const stickers = m.stickers?.map((s) => s.name).join(', ');
+      if (stickers) card.addFields({ name: 'Çıkartma', value: stickers });
+      await sendMessageLog(m.guild, card, attachments, linksIn(m.content));
     },
   },
   {
     name: Events.MessageUpdate,
     async execute(before, after) {
-      if (!after.guild || after.author?.bot || before.content === after.content) return;
-      await serverLog(after.guild, 'mesaj', embed('✏️ Mesaj düzenlendi', `${after.author} • ${after.channel} • [Mesaja git](${after.url})`, YELLOW)
-        .addFields({ name: 'Eski', value: cut(before.content), inline: true }, { name: 'Yeni', value: cut(after.content), inline: true }));
+      if (!after.guild || after.author?.bot || !after.editedTimestamp) return;
+      if (!before.partial && before.content === after.content && before.attachments.size === after.attachments.size) return;
+      const removed = [...(before.attachments?.values() ?? [])].filter((a) => !after.attachments.has(a.id));
+      const card = embed('✏️ Mesaj düzenlendi', `${after.author} • ${after.channel} • [Mesaja git](${after.url})`, YELLOW)
+        .addFields({ name: 'Eski', value: cut(before.content) }, { name: 'Yeni', value: cut(after.content) });
+      await sendMessageLog(after.guild, card, removed, [...new Set([...linksIn(before.content), ...linksIn(after.content)])]);
     },
   },
   {
-    name: Events.VoiceStateUpdate,
-    async execute(o, n) {
-      let text;
-      if (!o.channelId && n.channelId) text = `girdi: <#${n.channelId}>`;
-      else if (o.channelId && !n.channelId) text = `çıktı: <#${o.channelId}>`;
-      else if (o.channelId !== n.channelId) text = `değiştirdi: <#${o.channelId}> → <#${n.channelId}>`;
-      if (text) await serverLog(n.guild, 'ses', embed('🎙️ Ses hareketi', `<@${n.id}> ${text}`));
-    },
-  },
-  {
-    name: Events.GuildMemberAdd,
-    async execute(m) {
-      const fresh = Date.now() - m.user.createdTimestamp < 7 * 864e5;
-      const inviter = await findInviter(m);
-      await serverLog(m.guild, 'uye', embed('📥 Üye katıldı',
-        `${m} (${m.user.tag})\n**Hesap:** <t:${Math.floor(m.user.createdTimestamp / 1000)}:R>\n**Davet eden:** ${inviter ?? 'Bulunamadı'}${fresh ? '\n⚠️ **Şüpheli Yeni Hesap**' : ''}`,
-        fresh ? RED : GREEN));
-    },
-  },
-  {
-    name: Events.GuildMemberRemove,
-    execute: (m) => serverLog(m.guild, 'uye', embed('📤 Üye ayrıldı', `<@${m.id}> (${m.user?.tag ?? m.id})`, ORANGE)),
-  },
-  {
-    name: Events.InviteCreate,
-    async execute(inv) {
-      await Guild.updateOne({ guildId: inv.guild.id }, { [`invites.${inv.code}`]: inv.uses ?? 0 }, { upsert: true });
-    },
-  },
-  {
-    // Elle yapılan işlemlerde "kim yaptı" bilgisi denetim kaydından gelir
+    // Diğer her şey denetim kaydından gelir
     name: Events.GuildAuditLogEntryCreate,
     async execute(entry, guild) {
-      let info = auditTitles[entry.action];
+      if (entry.action === A.MessageDelete) return; // yukarıda loglanıyor
+      const name = A[entry.action] ?? String(entry.action);
       const changes = entry.changes ?? [];
-      const has = (key) => changes.find((c) => c.key === key);
-      if (entry.action === A.MemberUpdate) {
-        if (has('communication_disabled_until')) info = [has('communication_disabled_until').new ? '🔇 Timeout' : '🔊 Timeout kaldırıldı', 'ceza', has('communication_disabled_until').new ? ORANGE : GREEN];
-        else if (has('mute') || has('deaf')) info = ['🎙️ Sunucu susturma / sağırlaştırma', 'ses', ORANGE];
-      }
-      if (!info) return;
-      const [title, type, color] = info;
+      const type = logType(name, changes);
+      const mention = { User: '<@', Channel: '<#', Role: '<@&' }[entry.targetType];
+      let target = entry.targetId ? (mention ? `${mention}${entry.targetId}> (\`${entry.targetId}\`)` : `\`${entry.targetId}\``) : 'Discord belirtmiyor';
+      if (name.startsWith('Message') && entry.extra?.channel) target += ` • <#${entry.extra.channel.id}>`;
       const lines = changes.map((c) => `\`${c.key}\`: ${JSON.stringify(c.old ?? '—')} → ${JSON.stringify(c.new ?? '—')}`).join('\n');
-      const prefix = type !== 'sunucu' ? '<@' : title.includes('Rol') ? '<@&' : '<#';
-      const target = entry.action === A.MemberMove || entry.action === A.MemberDisconnect ? 'Denetim kaydı hedef üyeyi bildirmiyor' : `${prefix}${entry.targetId}>`;
-      const critical = entry.action === A.RoleUpdate && has('permissions') && (BigInt(has('permissions').new ?? 0) & 8n) ? '\n🚨 **KRİTİK: Rolde Yönetici izni açık!**' : '';
-      await serverLog(guild, type, embed(title,
-        `**Yapan:** <@${entry.executorId}>\n**Hedef:** ${target}\n**Sebep:** ${entry.reason ?? '—'}${critical}\n${lines}`.slice(0, 4000), color));
+      const admin = name === 'RoleUpdate' && changes.some((c) => c.key === 'permissions' && (BigInt(c.new ?? 0) & 8n));
+      const color = type === 'ceza' ? ORANGE : name.endsWith('Delete') ? RED : name.endsWith('Create') ? GREEN : BLUE;
+      await serverLog(guild, type, embed(`📋 ${TITLES[name] ?? name}`,
+        `**Yapan:** <@${entry.executorId}>\n**Hedef:** ${target}\n**Sebep:** ${entry.reason ?? '—'}${admin ? '\n🚨 **Rolde Yönetici izni açık!**' : ''}\n${lines}`.slice(0, 4000), color));
     },
   },
 ];
