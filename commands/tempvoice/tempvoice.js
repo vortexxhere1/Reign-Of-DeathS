@@ -1,28 +1,95 @@
 const {
   SlashCommandBuilder,
+  ChannelType,
   StringSelectMenuBuilder,
   UserSelectMenuBuilder,
   PermissionFlagsBits,
 } = require('discord.js');
 const TempChannel = require('../../database/TempChannel');
-const { tempVoice: cfg } = require('../../config');
+const TempVoiceConfig = require('../../database/TempVoiceConfig');
 const tv = require('../../utils/tempVoice');
 const { P, EPH, embed, reply, row, modal, send } = require('../../utils/ui');
 
 const RENAME_COOLDOWN = 5 * 60_000;
 
-module.exports = {
+const setupCommand = {
+  data: new SlashCommandBuilder()
+    .setName('tempvoiceayarla')
+    .setDescription('Özel oda kategori, tetikleyici ses kanalı ve bilgilendirme kanalını ayarlar')
+    .setDefaultMemberPermissions(P.Administrator)
+    .addChannelOption((opt) =>
+      opt
+        .setName('kategori')
+        .setDescription('Yeni özel odaların açılacağı kategori')
+        .addChannelTypes(ChannelType.GuildCategory)
+        .setRequired(true)
+    )
+    .addChannelOption((opt) =>
+      opt
+        .setName('ses-kanali')
+        .setDescription('Girildiğinde yeni oda açılacak ses kanalı')
+        .addChannelTypes(ChannelType.GuildVoice)
+        .setRequired(true)
+    )
+    .addChannelOption((opt) =>
+      opt
+        .setName('bilgilendirme-kanali')
+        .setDescription('Kontrol panelinin gönderileceği bilgilendirme kanalı')
+        .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
+        .setRequired(true)
+    ),
+
+  async execute(i) {
+    const category = i.options.getChannel('kategori', true);
+    const triggerChannel = i.options.getChannel('ses-kanali', true);
+    const infoChannel = i.options.getChannel('bilgilendirme-kanali', true);
+
+    await TempVoiceConfig.findOneAndUpdate(
+      { guildId: i.guildId },
+      {
+        guildId: i.guildId,
+        categoryId: category.id,
+        triggerChannelId: triggerChannel.id,
+        panelChannelId: infoChannel.id,
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+
+    return reply(
+      i,
+      {
+        embeds: [
+          embed(
+            '✅ TempVoice Ayarları Kaydedildi',
+            `**Kategori:** ${category}\n**Tetikleyici Ses Kanalı:** ${triggerChannel}\n**Bilgilendirme Kanalı:** ${infoChannel}\n\nŞimdi **\`/tempvoice-kur\`** komutu ile paneli gönderebilirsin.`
+          ),
+        ],
+      }
+    );
+  },
+};
+
+const panelCommand = {
   data: new SlashCommandBuilder()
     .setName('tempvoice-kur')
     .setDescription('Özel oda kontrol panelini gönderir')
     .setDefaultMemberPermissions(P.Administrator),
 
   async execute(i) {
+    const cfg = await tv.getSettings(i.guildId);
+
+    if (!cfg.trigger || !cfg.panel) {
+      return reply(
+        i,
+        'Önce **`/tempvoiceayarla`** komutu ile kategori, tetikleyici ses kanalı ve bilgilendirme kanalını ayarla.'
+      );
+    }
+
     const msg = await send(i.guild, cfg.panel, {
       embeds: [
         embed(
           '🔊 Özel Oda Paneli',
-          `<#${cfg.trigger}> kanalına gir, odan otomatik açılsın. Odandayken aşağıdaki butonlarla yönet.\n\n**Oda Adı / Limit / Bitrate:** ayarlar\n**Kilitle / Gizle:** erişim\n**Devret / Sahiplen / At / Sil:** yönetim`
+          `<#${cfg.trigger}> kanalına gir, odan otomatik açılsın${cfg.category ? ` (<#${cfg.category}> kategorisinde)` : ''}. Odandayken aşağıdaki butonlarla yönet.\n\n**Oda Adı / Limit / Bitrate:** ayarlar\n**Kilitle / Gizle:** erişim\n**Devret / Sahiplen / At / Sil:** yönetim`
         ),
       ],
       components: tv.buttons(),
@@ -31,8 +98,8 @@ module.exports = {
     await reply(
       i,
       msg
-        ? '✅ Panel gönderildi.'
-        : `Panel kanalına mesaj gönderemedim (\`#${cfg.panel}\`). Kanal ID'sini ve botun kanal yetkilerini kontrol et.`
+        ? `✅ Panel <#${cfg.panel}> kanalına gönderildi.`
+        : `Panel kanalına mesaj gönderemedim (\`<#${cfg.panel}>\`). Kanal ID'sini ve botun kanal yetkilerini kontrol et.`
     );
   },
 
@@ -153,4 +220,9 @@ module.exports = {
       await reply(i, done);
     },
   },
+};
+
+module.exports = {
+  commands: [setupCommand, panelCommand],
+  components: panelCommand.components,
 };
