@@ -1,4 +1,4 @@
-const { PresenceUpdateStatus } = require('discord.js');
+const { ActivityType, PresenceUpdateStatus } = require('discord.js');
 
 function startRotatingBio(client, options = {}) {
   const intervalMs = options.intervalMs ?? 15_000;
@@ -9,16 +9,16 @@ function startRotatingBio(client, options = {}) {
 
   async function getGuildStats() {
     if (!guildId) {
-      const totalMembers = client.guilds.cache.reduce((acc, g) => acc + (g.memberCount || 0), 0);
-      return { online: null, total: totalMembers };
+      const total = client.guilds.cache.reduce((acc, g) => acc + (g.memberCount || 0), 0);
+      return { online: 0, total };
     }
 
     const guild = client.guilds.cache.get(guildId) || (await client.guilds.fetch(guildId).catch(() => null));
     if (!guild) {
-      return { online: null, total: 0 };
+      return { online: 0, total: 0 };
     }
 
-    const onlineCount = guild.presences?.cache
+    const online = guild.presences?.cache
       ? guild.presences.cache.filter(
           (p) =>
             p.user &&
@@ -27,41 +27,41 @@ function startRotatingBio(client, options = {}) {
               p.status
             )
         ).size
-      : null;
+      : 0;
 
     return {
-      online: onlineCount,
-      total: guild.memberCount,
+      online,
+      total: guild.memberCount || 0,
     };
   }
 
-  async function updateBio() {
-    if (!client.application) return;
+  async function updateStatus() {
+    if (!client.user) return;
 
     const stats = await getGuildStats();
-    const liveLine =
-      typeof stats.online === 'number'
-        ? `Aktif: ${stats.online} | Toplam: ${stats.total}`
-        : `Toplam Üye: ${stats.total}`;
 
-    const slides = [
-      `By, VortexxHere\n${liveLine}`,
-      `Reign Of Death\n${liveLine}`,
-      `By, VortexxHere • Reign Of Death\n${liveLine}`,
+    const texts = [
+      'By, VortexxHere',
+      'Reign Of Death',
+      `Çevrim İçi Üyeler:${stats.online} Toplam Üye:${stats.total}`,
     ];
 
-    const description = slides[step % slides.length].slice(0, 190);
+    const currentText = texts[step % texts.length].slice(0, 128);
     step++;
 
-    await client.application.edit({ description }).catch((err) => {
-      if (err.code !== 50035) {
-        console.error('[bio:update]', err.message);
-      }
+    client.user.setPresence({
+      activities: [
+        {
+          name: currentText,
+          type: ActivityType.Custom,
+          state: currentText,
+        },
+      ],
     });
   }
 
-  const startDelay = setTimeout(updateBio, 3_000);
-  timer = setInterval(updateBio, intervalMs);
+  const startDelay = setTimeout(updateStatus, 2_000);
+  timer = setInterval(updateStatus, intervalMs);
 
   return () => {
     clearTimeout(startDelay);
