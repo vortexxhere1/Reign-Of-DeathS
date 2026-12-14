@@ -1,4 +1,10 @@
-const { ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder, ChannelType } = require('discord.js');
+const {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  AttachmentBuilder,
+  ChannelType,
+} = require('discord.js');
 const TempChannel = require('../database/TempChannel');
 const TempVoiceConfig = require('../database/TempVoiceConfig');
 const { tempVoice: fallbackCfg } = require('../config');
@@ -30,7 +36,7 @@ function makeRow(items) {
   return new ActionRowBuilder().addComponents(items);
 }
 
-// 3 satir x 5 sutun = 15 buton
+// 3 satır x 5 sütun = 15 buton
 const buttons = () => [
   makeRow([
     makeBtn('tv:name', 'İsim', ButtonStyle.Secondary, '✏️'),
@@ -55,11 +61,12 @@ const buttons = () => [
   ]),
 ];
 
-// Bilgilendirme kanalina atilacak sabit arayuz karti ve 15 buton
+// Bilgilendirme kanalına atılacak sabit arayüz kartı ve 15 buton
 async function interfacePayload(guild, owner = null, title = 'TempVoice Arayüzü') {
   const dummyChannel = {
     name: 'Özel Oda Yönetimi',
     members: new Map(),
+    client: guild.client,
   };
   const dummyRecord = {
     locked: false,
@@ -71,7 +78,7 @@ async function interfacePayload(guild, owner = null, title = 'TempVoice Arayüz�
 }
 
 async function refresh() {
-  // Sabit panel bilgilendirme kanalinda oldugu icin oda ici mesaj guncellemesi gerekmez
+  // Sabit panel bilgilendirme kanalında olduğu için oda içi mesaj güncellemesi gerekmez
 }
 
 async function setOwner(channel, record, newId) {

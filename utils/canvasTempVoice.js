@@ -48,23 +48,6 @@ async function drawAvatar(ctx, user, cx, cy, r) {
   ctx.restore();
 }
 
-function drawBadge(ctx, text, x, y, bgColor, textColor = '#ffffff') {
-  ctx.save();
-  ctx.font = 'bold 13px Sans';
-  const tw = ctx.measureText(text).width;
-  const w = tw + 16;
-  const h = 24;
-  roundRect(ctx, x, y, w, h, 6);
-  ctx.fillStyle = bgColor;
-  ctx.fill();
-  ctx.fillStyle = textColor;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, x + w / 2, y + h / 2 + 1);
-  ctx.restore();
-  return w;
-}
-
 function drawIcon(ctx, kind, cx, cy, color) {
   ctx.save();
   ctx.strokeStyle = color;
@@ -75,7 +58,6 @@ function drawIcon(ctx, kind, cx, cy, color) {
 
   switch (kind) {
     case 'name': {
-      // [|] isim düzenleme
       roundRect(ctx, cx - 10, cy - 7, 20, 14, 3);
       ctx.stroke();
       ctx.beginPath();
@@ -85,7 +67,6 @@ function drawIcon(ctx, kind, cx, cy, color) {
       break;
     }
     case 'limit': {
-      // iki kişi silüeti
       ctx.beginPath();
       ctx.arc(cx - 4, cy - 4, 4, 0, Math.PI * 2);
       ctx.arc(cx + 5, cy - 3, 3.5, 0, Math.PI * 2);
@@ -96,7 +77,6 @@ function drawIcon(ctx, kind, cx, cy, color) {
       break;
     }
     case 'privacy': {
-      // kilit
       roundRect(ctx, cx - 7, cy - 2, 14, 10, 2);
       ctx.stroke();
       ctx.beginPath();
@@ -105,7 +85,6 @@ function drawIcon(ctx, kind, cx, cy, color) {
       break;
     }
     case 'waiting': {
-      // saat / bekleme odası
       ctx.beginPath();
       ctx.arc(cx, cy, 8.5, 0, Math.PI * 2);
       ctx.stroke();
@@ -118,7 +97,6 @@ function drawIcon(ctx, kind, cx, cy, color) {
       break;
     }
     case 'chat': {
-      // sohbet balonu
       roundRect(ctx, cx - 9, cy - 7, 18, 12, 5);
       ctx.stroke();
       ctx.beginPath();
@@ -130,7 +108,6 @@ function drawIcon(ctx, kind, cx, cy, color) {
     }
     case 'trust':
     case 'untrust': {
-      // kullanıcı + / x
       ctx.beginPath();
       ctx.arc(cx - 3, cy - 4, 4, 0, Math.PI * 2);
       ctx.stroke();
@@ -148,7 +125,6 @@ function drawIcon(ctx, kind, cx, cy, color) {
       break;
     }
     case 'invite': {
-      // ahize + artı
       roundRect(ctx, cx - 9, cy - 5, 13, 10, 3);
       ctx.stroke();
       ctx.strokeStyle = '#3ba55c';
@@ -161,7 +137,6 @@ function drawIcon(ctx, kind, cx, cy, color) {
       break;
     }
     case 'kick': {
-      // ahize + yasak/çarpı
       roundRect(ctx, cx - 9, cy - 5, 13, 10, 3);
       ctx.stroke();
       ctx.strokeStyle = '#ed4245';
@@ -174,7 +149,6 @@ function drawIcon(ctx, kind, cx, cy, color) {
       break;
     }
     case 'region': {
-      // bölge / dünya
       ctx.beginPath();
       ctx.arc(cx, cy, 8.5, 0, Math.PI * 2);
       ctx.stroke();
@@ -189,7 +163,6 @@ function drawIcon(ctx, kind, cx, cy, color) {
     }
     case 'block':
     case 'unblock': {
-      // kullanıcı + engelleme halkası
       ctx.beginPath();
       ctx.arc(cx - 3, cy - 4, 4, 0, Math.PI * 2);
       ctx.stroke();
@@ -206,7 +179,6 @@ function drawIcon(ctx, kind, cx, cy, color) {
       break;
     }
     case 'claim': {
-      // taç
       ctx.beginPath();
       ctx.moveTo(cx - 9, cy + 6);
       ctx.lineTo(cx - 10, cy - 4);
@@ -220,7 +192,6 @@ function drawIcon(ctx, kind, cx, cy, color) {
       break;
     }
     case 'transfer': {
-      // devretme / çapraz ok
       ctx.beginPath();
       ctx.moveTo(cx - 8, cy + 6);
       ctx.lineTo(cx + 8, cy - 6);
@@ -231,7 +202,6 @@ function drawIcon(ctx, kind, cx, cy, color) {
       break;
     }
     case 'delete': {
-      // çöp kutusu
       ctx.strokeStyle = '#ed4245';
       roundRect(ctx, cx - 6, cy - 4, 12, 12, 2);
       ctx.stroke();
@@ -249,9 +219,9 @@ function drawIcon(ctx, kind, cx, cy, color) {
   ctx.restore();
 }
 
-module.exports = async function roomCard(channel, owner, record, title = 'TempVoice Arayüzü') {
+module.exports = async function roomCard(channel, _owner, _record, title = 'TempVoice Arayüzü') {
   const width = 920;
-  const height = 430;
+  const height = 395;
   const canvas = createCanvas(width, height);
   const ctx = canvas.getContext('2d');
 
@@ -265,76 +235,53 @@ module.exports = async function roomCard(channel, owner, record, title = 'TempVo
 
   // Sol aksan çizgisi
   roundRect(ctx, 20, 18, 6, height - 36, 4);
-  ctx.fillStyle = record?.locked ? '#ed4245' : '#5865f2';
+  ctx.fillStyle = '#5865f2';
   ctx.fill();
 
-  // Üst başlık ve oda bilgisi
-  if (owner?.user) {
-    await drawAvatar(ctx, owner.user, 68, 72, 26);
+  // Bot profil fotoğrafı
+  const botUser = channel?.client?.user ?? null;
+  if (botUser) {
+    await drawAvatar(ctx, botUser, 68, 66, 26);
   }
 
-  const headX = owner?.user ? 108 : 46;
-  drawText(ctx, title, headX, 42, 27, '#ffffff', 520, true);
-  drawText(
-    ctx,
-    `#${channel.name}  •  Sahip: ${owner?.displayName ?? 'Bilinmiyor'}`,
-    headX,
-    75,
-    15,
-    '#b5bac1',
-    520,
-    false
-  );
-
-  // Sağ üst durum rozetleri
-  const memberCount = channel.members?.size ?? 0;
-  const limitLabel = record?.userLimit ? `${memberCount}/${record.userLimit}` : `${memberCount}/∞`;
-  let badgeRight = width - 42;
-
-  const lockText = record?.locked ? 'KİLİTLİ' : 'AÇIK';
-  const lockColor = record?.locked ? '#da373c' : '#248046';
-  const lockW = drawBadge(ctx, lockText, badgeRight - 84, 46, lockColor);
-  badgeRight -= lockW + 10;
-
-  drawBadge(ctx, `ÜYE ${limitLabel}`, badgeRight - 96, 46, '#383a40');
+  // Başlık
+  const headX = botUser ? 108 : 46;
+  drawText(ctx, title, headX, 50, 29, '#ffffff', { maxWidth: 740, bold: true });
 
   // Açıklama satırları
   drawText(
     ctx,
     'Bu arayüz geçici ses kanallarını yönetmek için kullanılabilir.',
     46,
-    114,
+    112,
     16,
     '#dbdee1',
-    820,
-    false
+    { maxWidth: 820 }
   );
   drawText(
     ctx,
     'Aşağıdaki butonları kullanarak odanı anlık özelleştirebilirsin.',
     46,
-    136,
+    134,
     15,
     '#949ba4',
-    820,
-    false
+    { maxWidth: 820 }
   );
 
   // 3 satır x 5 sütun buton ızgarası
   const items = [
-    // Satır 1
     { kind: 'name', label: 'İSİM', color: '#dbdee1' },
     { kind: 'limit', label: 'LİMİT', color: '#dbdee1' },
-    { kind: 'privacy', label: 'GİZLİLİK', color: record?.locked ? '#ed4245' : '#f23f43' },
+    { kind: 'privacy', label: 'GİZLİLİK', color: '#f23f43' },
     { kind: 'waiting', label: 'BEKLEME O.', color: '#faa61a' },
     { kind: 'chat', label: 'SOHBET', color: '#dbdee1' },
-    // Satır 2
+
     { kind: 'trust', label: 'GÜVEN', color: '#dbdee1' },
     { kind: 'untrust', label: 'GÜVEN KALDIR', color: '#dbdee1' },
     { kind: 'invite', label: 'DAVET', color: '#dbdee1' },
     { kind: 'kick', label: 'AT', color: '#dbdee1' },
     { kind: 'region', label: 'BÖLGE', color: '#dbdee1' },
-    // Satır 3
+
     { kind: 'block', label: 'ENGELLE', color: '#dbdee1' },
     { kind: 'unblock', label: 'ENGEL KALDIR', color: '#dbdee1' },
     { kind: 'claim', label: 'SAHİPLEN', color: '#faa61a' },
@@ -343,7 +290,7 @@ module.exports = async function roomCard(channel, owner, record, title = 'TempVo
   ];
 
   const startX = 46;
-  const startY = 172;
+  const startY = 170;
   const gapX = 12;
   const gapY = 12;
   const cols = 5;
@@ -364,7 +311,8 @@ module.exports = async function roomCard(channel, owner, record, title = 'TempVo
     ctx.stroke();
 
     drawIcon(ctx, item.kind, bx + 20, by + btnH / 2, item.color);
-    drawText(ctx, item.label, bx + 38, by + btnH / 2, 13, item.color, btnW - 46, {
+    drawText(ctx, item.label, bx + 38, by + btnH / 2, 13, item.color, {
+      maxWidth: btnW - 46,
       baseline: 'middle',
       bold: true,
     });
@@ -375,17 +323,11 @@ module.exports = async function roomCard(channel, owner, record, title = 'TempVo
     ctx,
     'Arayüzü kullanmak için aşağıdaki etkileşim butonlarına bas.',
     46,
-    344,
+    340,
     15,
     '#dbdee1',
-    820,
-    false
+    { maxWidth: 820 }
   );
-
-  const membersList = channel.members?.size
-    ? [...channel.members.values()].map((m) => m.displayName).join(', ')
-    : 'Kimse yok';
-  drawText(ctx, `Odadakiler: ${membersList}`, 46, 370, 13, '#949ba4', 820, false);
 
   return canvas.toBuffer('image/png');
 };
