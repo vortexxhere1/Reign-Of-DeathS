@@ -8,7 +8,7 @@ module.exports = {
   tempVoice: {
     trigger: '1567559835665432616',
     category: '1567558508528795650',
-    panel: '1567559761816191006',
+    panel: '1580115102995324978',
   },
   stages: ['Stage 5', 'Stage 4', 'Stage 3', 'Stage 2', 'Stage 1', 'Weak'],
   tiers: ['High', 'Mid', 'Low'],
