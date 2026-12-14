@@ -1,9 +1,8 @@
-const { AttachmentBuilder, ChannelType } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder, ChannelType } = require('discord.js');
 const TempChannel = require('../database/TempChannel');
 const TempVoiceConfig = require('../database/TempVoiceConfig');
 const { tempVoice: fallbackCfg } = require('../config');
 const roomCard = require('./canvasTempVoice');
-const { ButtonStyle: S, btn, row } = require('./ui');
 
 async function getSettings(guildId) {
   const saved = guildId
@@ -18,47 +17,61 @@ async function getSettings(guildId) {
   };
 }
 
+function makeBtn(customId, label, style, emoji) {
+  const b = new ButtonBuilder()
+    .setCustomId(customId)
+    .setLabel(label)
+    .setStyle(style);
+  if (emoji) b.setEmoji(emoji);
+  return b;
+}
+
+function makeRow(items) {
+  return new ActionRowBuilder().addComponents(items);
+}
+
 // 3 satir x 5 sutun = 15 buton
 const buttons = () => [
-  row(
-    btn('tv:name', 'İsim', S.Secondary, '✏️'),
-    btn('tv:limit', 'Limit', S.Secondary, '👥'),
-    btn('tv:lock', 'Kilitle', S.Secondary, '🔒'),
-    btn('tv:hide', 'Gizle', S.Secondary, '👁️'),
-    btn('tv:bitrate', 'Bitrate', S.Secondary, '🎙️')
-  ),
-  row(
-    btn('tv:trust', 'Güven Ver', S.Secondary, '✅'),
-    btn('tv:untrust', 'Güven Kaldır', S.Secondary, '➖'),
-    btn('tv:invite', 'Davet', S.Secondary, '📩'),
-    btn('tv:kick', 'At', S.Secondary, '👢'),
-    btn('tv:chat', 'Sohbet', S.Secondary, '💬')
-  ),
-  row(
-    btn('tv:block', 'Engelle', S.Danger, '🚫'),
-    btn('tv:unblock', 'Engel Kaldır', S.Secondary, '🔓'),
-    btn('tv:claim', 'Sahiplen', S.Success, '👑'),
-    btn('tv:transfer', 'Devret', S.Secondary, '🔁'),
-    btn('tv:delete', 'Sil', S.Danger, '🗑️')
-  ),
+  makeRow([
+    makeBtn('tv:name', 'İsim', ButtonStyle.Secondary, '✏️'),
+    makeBtn('tv:limit', 'Limit', ButtonStyle.Secondary, '👥'),
+    makeBtn('tv:lock', 'Kilitle', ButtonStyle.Secondary, '🔒'),
+    makeBtn('tv:hide', 'Gizle', ButtonStyle.Secondary, '👁️'),
+    makeBtn('tv:bitrate', 'Bitrate', ButtonStyle.Secondary, '🎙️'),
+  ]),
+  makeRow([
+    makeBtn('tv:trust', 'Güven Ver', ButtonStyle.Secondary, '✅'),
+    makeBtn('tv:untrust', 'Güven Kaldır', ButtonStyle.Secondary, '➖'),
+    makeBtn('tv:invite', 'Davet', ButtonStyle.Secondary, '📩'),
+    makeBtn('tv:kick', 'At', ButtonStyle.Secondary, '👢'),
+    makeBtn('tv:chat', 'Sohbet', ButtonStyle.Secondary, '💬'),
+  ]),
+  makeRow([
+    makeBtn('tv:block', 'Engelle', ButtonStyle.Danger, '🚫'),
+    makeBtn('tv:unblock', 'Engel Kaldır', ButtonStyle.Secondary, '🔓'),
+    makeBtn('tv:claim', 'Sahiplen', ButtonStyle.Success, '👑'),
+    makeBtn('tv:transfer', 'Devret', ButtonStyle.Secondary, '🔁'),
+    makeBtn('tv:delete', 'Sil', ButtonStyle.Danger, '🗑️'),
+  ]),
 ];
 
-async function payload(channel, record, title = 'TempVoice Arayüzü') {
-  const owner = record?.ownerId
-    ? await channel.guild.members.fetch(record.ownerId).catch(() => null)
-    : null;
-  const buffer = await roomCard(channel, owner, record, title);
+// Bilgilendirme kanalina atilacak sabit arayuz karti ve 15 buton
+async function interfacePayload(guild, owner = null, title = 'TempVoice Arayüzü') {
+  const dummyChannel = {
+    name: 'Özel Oda Yönetimi',
+    members: new Map(),
+  };
+  const dummyRecord = {
+    locked: false,
+    userLimit: 0,
+  };
+  const buffer = await roomCard(dummyChannel, owner, dummyRecord, title);
   const file = new AttachmentBuilder(buffer, { name: 'oda.png' });
   return { files: [file], attachments: [], components: buttons() };
 }
 
-async function refresh(channel, record, title = 'TempVoice Arayüzü') {
-  if (!channel || !record?.panelMessageId) return;
-  const msg = await channel.messages.fetch(record.panelMessageId).catch(() => null);
-  if (!msg) return;
-  await msg.edit(await payload(channel, record, title)).catch((e) => {
-    console.error('[tempVoice:refresh]', e.message);
-  });
+async function refresh() {
+  // Sabit panel bilgilendirme kanalinda oldugu icin oda ici mesaj guncellemesi gerekmez
 }
 
 async function setOwner(channel, record, newId) {
@@ -70,7 +83,6 @@ async function setOwner(channel, record, newId) {
     .edit(newId, { ViewChannel: true, Connect: true })
     .catch(() => {});
   await record.save().catch((e) => console.error('[tempVoice:setOwner]', e.message));
-  await refresh(channel, record, 'Yeni Oda Sahibi');
 }
 
 const creating = new Set();
@@ -119,16 +131,6 @@ async function onVoice(oldState, newState) {
         await record.deleteOne().catch(() => {});
         return;
       }
-
-      const msg = await channel.send(await payload(channel, record, 'Hoş Geldin')).catch((e) => {
-        console.error('[tempVoice:panelSend]', e.message);
-        return null;
-      });
-
-      if (msg) {
-        record.panelMessageId = msg.id;
-        await record.save().catch((e) => console.error('[tempVoice:savePanelId]', e.message));
-      }
     } catch (e) {
       console.error('[tempVoice:create]', e.message);
     } finally {
@@ -146,17 +148,9 @@ async function onVoice(oldState, newState) {
       } else if (record.ownerId === oldState.id) {
         const next = left.members.find((m) => !m.user?.bot);
         if (next) await setOwner(left, record, next.id);
-        else await refresh(left, record);
-      } else {
-        await refresh(left, record);
       }
     }
   }
-
-  if (newState.channel && newState.channelId !== cfg.trigger) {
-    const record = await TempChannel.findOne({ channelId: newState.channelId }).catch(() => null);
-    if (record) await refresh(newState.channel, record);
-  }
 }
 
-module.exports = { getSettings, buttons, refresh, setOwner, onVoice };
+module.exports = { getSettings, buttons, interfacePayload, refresh, setOwner, onVoice };
