@@ -3,7 +3,7 @@ require('./utils/keepAlive');
 const fs = require('fs');
 const path = require('path');
 const mongoose = require('mongoose');
-const { Client, Collection, GatewayIntentBits: I, Partials } = require('discord.js');
+const { Client, Collection, GatewayIntentBits: I, Partials, Options } = require('discord.js');
 
 const client = new Client({
   intents: [
@@ -12,12 +12,24 @@ const client = new Client({
     I.GuildMessages,
     I.MessageContent,
     I.GuildVoiceStates,
-    I.GuildPresences,
     I.GuildModeration,
     I.GuildInvites,
   ],
   partials: [Partials.Message, Partials.Channel, Partials.GuildMember],
   allowedMentions: { parse: ['users'] }, // @everyone / rol etiketi kapalı
+  makeCache: Options.cacheWithLimits({
+    ...Options.DefaultMakeCacheSettings,
+    MessageManager: 20, // kanal başına en fazla 20 mesaj cache'ler
+    ReactionManager: 0,
+    PresenceManager: 0,
+    GuildScheduledEventManager: 0,
+    StageInstanceManager: 0,
+    StickerManager: 0,
+  }),
+  sweepers: {
+    ...Options.DefaultSweeperSettings,
+    messages: { interval: 1800, lifetime: 1800 }, // 30 dakikada bir eski mesajları temizle
+  },
 });
 
 client.commands = new Collection();
