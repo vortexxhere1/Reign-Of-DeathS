@@ -1,4 +1,4 @@
-const { Events, AuditLogEvent: A, AttachmentBuilder } = require('discord.js');
+const { Events, AuditLogEvent: A, AttachmentBuilder, PermissionsBitField } = require('discord.js');
 const Guild = require('../database/Guild');
 const { serverLog } = require('../utils/serverLog');
 const { embed, send } = require('../utils/ui');
@@ -62,6 +62,26 @@ const TITLES = {
 };
 const PUNISH = ['MemberKick', 'MemberPrune', 'MemberBanAdd', 'MemberBanRemove'];
 
+const perms = (v) => {
+  try { return new PermissionsBitField(BigInt(v)).toArray().join(', ') || '—'; } catch { return String(v); }
+};
+
+// Ham değişiklik satırlarını okunur hale getirir
+function describe(name, changes) {
+  const isOverwrite = name.startsWith('ChannelOverwrite');
+  const type = changes.find((c) => c.key === 'type');
+  return changes.map((c) => {
+    const val = (v) => v ?? '—';
+    if (isOverwrite && c.key === 'id') return `**Rol / Üye:** ${(c.new ?? c.old) ? `${Number(type?.new ?? type?.old) === 1 ? '<@' : '<@&'}${c.new ?? c.old}>` : '—'}`;
+    if (isOverwrite && c.key === 'type') return null;
+    if (isOverwrite && (c.key === 'allow' || c.key === 'deny')) {
+      return `**${c.key === 'allow' ? '✅ İzin verilen' : '⛔ Engellenen'}:** ${c.new != null ? perms(c.new) : '—'}${c.old != null && c.new != null ? `\n(önceden: ${perms(c.old)})` : ''}`;
+    }
+    if (c.key === 'permissions') return `\`permissions\`: ${c.old != null ? perms(c.old) : '—'} → ${c.new != null ? perms(c.new) : '—'}`;
+    return `\`${c.key}\`: ${JSON.stringify(val(c.old))} → ${JSON.stringify(val(c.new))}`;
+  }).filter(Boolean).join('\n');
+}
+
 function logType(name, changes) {
   if (PUNISH.includes(name) || changes.some((c) => c.key === 'communication_disabled_until')) return 'ceza';
   if (['MemberMove', 'MemberDisconnect'].includes(name) || changes.some((c) => c.key === 'mute' || c.key === 'deaf')) return 'ses';
@@ -107,7 +127,7 @@ module.exports = [
       const mention = { User: '<@', Channel: '<#', Role: '<@&' }[entry.targetType];
       let target = entry.targetId ? (mention ? `${mention}${entry.targetId}> (\`${entry.targetId}\`)` : `\`${entry.targetId}\``) : 'Discord belirtmiyor';
       if (name.startsWith('Message') && entry.extra?.channel) target += ` • <#${entry.extra.channel.id}>`;
-      const lines = changes.map((c) => `\`${c.key}\`: ${JSON.stringify(c.old ?? '—')} → ${JSON.stringify(c.new ?? '—')}`).join('\n');
+      const lines = describe(name, changes);
       const admin = name === 'RoleUpdate' && changes.some((c) => c.key === 'permissions' && (BigInt(c.new ?? 0) & 8n));
       const color = type === 'ceza' ? ORANGE : name.endsWith('Delete') ? RED : name.endsWith('Create') ? GREEN : BLUE;
       await serverLog(guild, type, embed(`📋 ${TITLES[name] ?? name}`,
