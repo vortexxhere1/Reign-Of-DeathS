@@ -7,8 +7,9 @@ const listEmbed = (guild, allies) => embed('🤝 Canlı Ally Listesi',
   .setThumbnail(guild.iconURL());
 
 async function refresh(guild, data) {
+  if (!data.channelId || !data.messageId) return false; // panel henüz kurulmamış
   const ch = await guild.channels.fetch(data.channelId).catch(() => null);
-  const msg = await ch?.messages.fetch(data.messageId).catch(() => null);
+  const msg = await ch?.messages?.fetch(data.messageId).catch(() => null);
   await msg?.edit({ embeds: [listEmbed(guild, data.allies)] });
   return !!msg;
 }
@@ -59,7 +60,7 @@ module.exports = {
         }
         await data.save();
         const ok = await refresh(i.guild, data);
-        return reply(i, ok ? '✅ Liste güncellendi.' : '✅ Kaydedildi. Canlı panel için /allysetup kullan.');
+        return reply(i, ok ? '✅ Liste güncellendi.' : '✅ Kaydedildi. Canlı panel için önce /allysetup kullan.');
       },
     },
   ],
